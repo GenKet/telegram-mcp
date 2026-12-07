@@ -83,6 +83,12 @@ poetry run telegram-mcp-listen
 It records incoming replies of active interviews into `~/.telegram-mcp/interviews/`
 and writes a heartbeat there. It never sends anything to the interviewee.
 
+Give the daemon **its own session** in `LISTENER_SESSION_STRING`. Sharing
+`SESSION_STRING` with the MCP server means one auth key held by two processes, and
+Telegram destroys a key it sees connecting from two different IP addresses — which a
+VPN that moves between exit nodes does on its own. Without it the daemon falls back to
+`SESSION_STRING`, and both sessions die every few days.
+
 ### 5. Configure Claude Code
 
 Add to `~/.claude/claude_desktop_config.json`:

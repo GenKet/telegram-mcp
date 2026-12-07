@@ -33,7 +33,10 @@ def _watched_peers() -> Dict[int, str]:
 async def run(rescan_seconds: float = 15.0) -> None:
     load_dotenv()
     creator = TelegramSessionCreator(int(os.environ["API_ID"]), os.environ["API_HASH"])
-    client = await creator.create_from_session_string(os.environ["SESSION_STRING"])
+    # Its own session, never the server's. Telegram burns an auth key that it sees
+    # connect from two IPs, and a shared key plus a roaming VPN did exactly that.
+    session = os.environ.get("LISTENER_SESSION_STRING") or os.environ["SESSION_STRING"]
+    client = await creator.create_from_session_string(session)
 
     watched: Dict[int, str] = _watched_peers()
     print(f"listening for {len(watched)} interview(s): {sorted(watched.values())}", flush=True)
