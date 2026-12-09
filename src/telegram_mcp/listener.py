@@ -32,7 +32,12 @@ def _watched_peers() -> Dict[int, str]:
 
 async def run(rescan_seconds: float = 15.0) -> None:
     load_dotenv()
-    creator = TelegramSessionCreator(int(os.environ["API_ID"]), os.environ["API_HASH"])
+    # A device model of its own: Telegram rewrites a session's device label from
+    # whoever connects with its key, so sharing the default makes the daemon and the
+    # server indistinguishable in Settings -> Devices, where sessions get terminated.
+    creator = TelegramSessionCreator(
+        int(os.environ["API_ID"]), os.environ["API_HASH"], device_model="Samsung SM-S918B"
+    )
     # Its own session, never the server's. Telegram burns an auth key that it sees
     # connect from two IPs, and a shared key plus a roaming VPN did exactly that.
     session = os.environ.get("LISTENER_SESSION_STRING") or os.environ["SESSION_STRING"]
