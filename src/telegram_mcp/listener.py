@@ -8,7 +8,7 @@ never correctness: telegram_interview_pending re-reads the chat anyway.
 import asyncio
 import os
 from datetime import datetime, timezone
-from typing import Dict
+from typing import Dict, Mapping, Optional
 
 from dotenv import load_dotenv
 from telethon import events
@@ -30,18 +30,35 @@ def _watched_peers() -> Dict[int, str]:
     return watched
 
 
+# Telegram rewrites a session's device label from whoever connects with its key, so
+# sharing the server's default would make the two indistinguishable in Settings ->
+# Devices, which is where a human decides what to terminate.
+LISTENER_DEVICE_MODEL = "Samsung SM-S918B"
+
+
+def session_string(env: Optional[Mapping[str, str]] = None) -> str:
+    """The daemon's own session, falling back to the server's.
+
+    Two processes on one auth key is what kept killing this account: Telegram destroys
+    a key it sees connect from two IP addresses, and a VPN that moves between exit
+    nodes produces two addresses without anyone changing machines. The fallback keeps
+    an un-migrated install running, at that risk.
+    """
+    env = os.environ if env is None else env
+    listener = env.get("LISTENER_SESSION_STRING")
+    if listener:
+        return listener
+    return env["SESSION_STRING"]
+
+
 async def run(rescan_seconds: float = 15.0) -> None:
     load_dotenv()
-    # A device model of its own: Telegram rewrites a session's device label from
-    # whoever connects with its key, so sharing the default makes the daemon and the
-    # server indistinguishable in Settings -> Devices, where sessions get terminated.
     creator = TelegramSessionCreator(
-        int(os.environ["API_ID"]), os.environ["API_HASH"], device_model="Samsung SM-S918B"
+        int(os.environ["API_ID"]),
+        os.environ["API_HASH"],
+        device_model=LISTENER_DEVICE_MODEL,
     )
-    # Its own session, never the server's. Telegram burns an auth key that it sees
-    # connect from two IPs, and a shared key plus a roaming VPN did exactly that.
-    session = os.environ.get("LISTENER_SESSION_STRING") or os.environ["SESSION_STRING"]
-    client = await creator.create_from_session_string(session)
+    client = await creator.create_from_session_string(session_string())
 
     watched: Dict[int, str] = _watched_peers()
     print(f"listening for {len(watched)} interview(s): {sorted(watched.values())}", flush=True)
