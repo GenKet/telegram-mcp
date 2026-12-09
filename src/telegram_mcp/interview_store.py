@@ -103,7 +103,16 @@ def load(interview_id: str) -> Dict[str, Any]:
 
 
 def load_all() -> List[Dict[str, Any]]:
-    return [json.loads(p.read_text()) for p in sorted(state_dir().glob("*.json"))]
+    """Every interview state. The listener's own files live here too — skip them.
+
+    Loading the heartbeat as an interview crashed the daemon on startup, since it has
+    no 'status' field, so this exclusion is load-bearing rather than tidiness.
+    """
+    return [
+        json.loads(p.read_text())
+        for p in sorted(state_dir().glob("*.json"))
+        if p.name != HEARTBEAT_STATUS_NAME
+    ]
 
 
 def heartbeat_write(connected: bool = True, now: Optional[float] = None) -> Path:

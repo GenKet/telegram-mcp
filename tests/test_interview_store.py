@@ -154,3 +154,17 @@ def test_heartbeat_status_reads_legacy_plain_timestamp():
     status = store.heartbeat_status(now=1003.0)
     assert status["age"] == pytest.approx(3.0)
     assert status["connected"] is None
+
+
+def test_load_all_ignores_the_listener_heartbeat():
+    """The daemon writes its heartbeat into the same directory as the interviews.
+
+    It used to be loaded as if it were one, and the daemon then crashed on startup
+    reading a 'status' field the heartbeat does not have.
+    """
+    store.create("clientx-site", "clientX", "goal", ["Q?"])
+    store.heartbeat_write(connected=True)
+
+    loaded = store.load_all()
+
+    assert [s["id"] for s in loaded] == ["clientx-site"]
