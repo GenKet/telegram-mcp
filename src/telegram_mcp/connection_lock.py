@@ -16,7 +16,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Optional
 
 DEFAULT_STATE_DIR = Path.home() / ".telegram-mcp"
 LOCK_NAME = "connection.lock"
@@ -36,12 +36,14 @@ def lock_path() -> Path:
 
 
 @asynccontextmanager
-async def hold(timeout: float = DEFAULT_TIMEOUT) -> AsyncIterator[None]:
+async def hold(timeout: Optional[float] = None) -> AsyncIterator[None]:
     """Hold the Telegram connection exclusively, or raise TelegramBusy.
 
     Polls instead of blocking in flock so the event loop keeps serving the rest of the
     MCP server while another window is mid-call.
     """
+    # Read the module value now, not at import: callers and tests override it.
+    timeout = DEFAULT_TIMEOUT if timeout is None else timeout
     handle = open(lock_path(), "a+")
     deadline = time.monotonic() + timeout
     try:

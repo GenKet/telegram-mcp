@@ -16,6 +16,7 @@ from .client import TelegramTestClient
 from .ai import AIHelper
 from . import interview_rules as rules
 from . import interview_store as store
+from . import connection_lock
 
 # Load environment variables from project root
 _project_root = Path(__file__).parent.parent.parent
@@ -804,11 +805,11 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@server.call_tool()
-async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
-    """Handle tool calls."""
+async def _run_tool(
+    name: str, arguments: dict[str, Any], client: TelegramTestClient
+) -> list[TextContent]:
+    """Dispatch one tool against a client that is already connected."""
     try:
-        client = await get_client()
         peer = arguments.get("peer")
 
         if name == "telegram_connect":
@@ -1213,6 +1214,27 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
 
         return [TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))]
 
+    except Exception as e:
+        error_result = {"error": str(e)}
+        return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False, indent=2))]
+
+
+@server.call_tool()
+async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+    """Hold Telegram for exactly one call.
+
+    Every Claude Code window runs its own copy of this server on the same session
+    string, so a connection kept open between calls is a second IP waiting to happen
+    and Telegram answers that by destroying the key. The lock makes the overlap
+    impossible; disconnecting afterwards keeps the window to one call.
+    """
+    try:
+        async with connection_lock.hold():
+            client = await get_client()
+            try:
+                return await _run_tool(name, arguments, client)
+            finally:
+                await client.disconnect()
     except Exception as e:
         error_result = {"error": str(e)}
         return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False, indent=2))]
