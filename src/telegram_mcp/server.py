@@ -1219,6 +1219,46 @@ async def _run_tool(
         return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False, indent=2))]
 
 
+# These read and write ~/.telegram-mcp/interviews/ and never reach Telegram. Making them
+# queue behind someone else's long wait would break the very path the tools recommend
+# when the listener is down.
+LOCAL_TOOLS = frozenset(
+    {
+        "telegram_interview_list",
+        "telegram_interview_mark",
+        "telegram_interview_escalate",
+    }
+)
+
+
+def _needs_telegram(name: str, arguments: dict[str, Any]) -> bool:
+    """Whether this call has to open Telegram at all."""
+    if name in LOCAL_TOOLS:
+        return False
+    if name == "telegram_interview_finish":
+        return bool(arguments.get("send_to"))
+    return True
+
+
+async def _close_client() -> None:
+    """Close whatever get_client() opened, including what it left behind on failure.
+
+    TelegramTestClient.connect() opens the socket and only then checks authorisation,
+    so a failure there hands back no client while leaving one connected. Closing the
+    module-level client instead of a returned handle covers both paths. A disconnect
+    that itself fails must not propagate: it would discard a tool result that already
+    succeeded, and an agent's answer to an error is to retry — sending a real person
+    the same message twice.
+    """
+    global _connected
+    if _client is not None:
+        try:
+            await _client.disconnect()
+        except Exception:
+            pass
+    _connected = False
+
+
 @server.call_tool()
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Hold Telegram for exactly one call.
@@ -1229,12 +1269,15 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     impossible; disconnecting afterwards keeps the window to one call.
     """
     try:
+        if not _needs_telegram(name, arguments):
+            return await _run_tool(name, arguments, None)
+
         async with connection_lock.hold():
-            client = await get_client()
             try:
+                client = await get_client()
                 return await _run_tool(name, arguments, client)
             finally:
-                await client.disconnect()
+                await _close_client()
     except Exception as e:
         error_result = {"error": str(e)}
         return [TextContent(type="text", text=json.dumps(error_result, ensure_ascii=False, indent=2))]
