@@ -16,6 +16,9 @@
 - Default wait before giving up: 30 seconds.
 - The busy message names the cause in plain words: another Claude Code session is using Telegram.
 - `src/telegram_mcp/listener.py` must not import or take the lock.
+- No new test dependency: `pytest-asyncio` is not installed and the existing 72 tests are
+  synchronous. Async behaviour is exercised by calling `asyncio.run(...)` inside an ordinary
+  test function.
 
 ## Review Focus
 
@@ -56,15 +59,13 @@ def test_lock_path_creates_its_directory(tmp_path, monkeypatch):
     monkeypatch.setenv("TELEGRAM_MCP_STATE_DIR", str(tmp_path / "missing"))
     assert lock.lock_path().parent.is_dir()
 
-@pytest.mark.asyncio
-async def test_hold_yields_and_releases():
+def test_hold_yields_and_releases():
     async with lock.hold():
         pass
     async with lock.hold(timeout=1.0):   # re-acquirable after release
         pass
 
-@pytest.mark.asyncio
-async def test_second_process_waits_then_gives_up(tmp_path):
+def test_second_process_waits_then_gives_up(tmp_path):
     # A child process holds the lock; this one must time out rather than connect.
     holder = _spawn_holder(tmp_path, seconds=10)
     try:
@@ -75,8 +76,7 @@ async def test_second_process_waits_then_gives_up(tmp_path):
     finally:
         holder.kill(); holder.wait()
 
-@pytest.mark.asyncio
-async def test_killed_holder_frees_the_lock(tmp_path):
+def test_killed_holder_frees_the_lock(tmp_path):
     holder = _spawn_holder(tmp_path, seconds=60)
     holder.kill(); holder.wait()
     async with lock.hold(timeout=5.0):
@@ -124,23 +124,20 @@ git commit -m "serialise Telegram access with a file lock"
 Monkeypatch `server.get_client` to return a fake client that records calls, so no Telegram is touched.
 
 ```python
-@pytest.mark.asyncio
-async def test_disconnects_after_a_call(monkeypatch):
+def test_disconnects_after_a_call(monkeypatch):
     fake = FakeClient()
     monkeypatch.setattr(server, "get_client", _returns(fake))
     await server.call_tool("telegram_connect", {})
     assert fake.disconnected is True
 
-@pytest.mark.asyncio
-async def test_disconnects_even_when_the_tool_raises(monkeypatch):
+def test_disconnects_even_when_the_tool_raises(monkeypatch):
     fake = FakeClient(raise_on_set_bot=RuntimeError("boom"))
     monkeypatch.setattr(server, "get_client", _returns(fake))
     out = await server.call_tool("telegram_connect", {"bot_username": "x"})
     assert fake.disconnected is True
     assert "boom" in out[0].text
 
-@pytest.mark.asyncio
-async def test_busy_lock_is_reported_plainly(monkeypatch):
+def test_busy_lock_is_reported_plainly(monkeypatch):
     monkeypatch.setattr(server.connection_lock, "DEFAULT_TIMEOUT", 0.1)
     # hold the lock from another process, then:
     out = await server.call_tool("telegram_connect", {})
