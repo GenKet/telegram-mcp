@@ -83,6 +83,22 @@ poetry run telegram-mcp-listen
 It records incoming replies of active interviews into `~/.telegram-mcp/interviews/`
 and writes a heartbeat there. It never sends anything to the interviewee.
 
+### One connection at a time
+
+Every Claude Code window runs its own copy of this server, and they all read the same
+`SESSION_STRING`. Telegram destroys an auth key it sees connected from two IP addresses
+at once — which a VPN moving between exit nodes supplies without anyone changing
+machines — so the server now connects for the length of a single tool call and holds an
+exclusive lock on `~/.telegram-mcp/connection.lock` while it does. Several windows can
+share one account safely; they simply take turns.
+
+The cost is a Telegram handshake on every call, and a long-running tool
+(`telegram_wait_response`, an interview wait) holds the lock for as long as it waits, so
+Telegram is busy in other windows meanwhile. A call that waits more than 30 seconds
+returns a plain "in use by another Claude Code session" instead of failing obscurely.
+
+The listener daemon is exempt: it has its own session and must stay connected.
+
 Give the daemon **its own session** in `LISTENER_SESSION_STRING`. Sharing
 `SESSION_STRING` with the MCP server means one auth key held by two processes, and
 Telegram destroys a key it sees connecting from two different IP addresses — which a
